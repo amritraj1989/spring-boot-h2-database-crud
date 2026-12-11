@@ -2,32 +2,34 @@ package com.bezkoder.spring.jpa.h2.controller;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
+import com.bezkoder.spring.jpa.h2.dto.AiChatResponse;
+import com.bezkoder.spring.jpa.h2.service.TutorialTools;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import com.bezkoder.spring.jpa.h2.model.Tutorial;
 import com.bezkoder.spring.jpa.h2.repository.TutorialRepository;
 
-@CrossOrigin(origins = "http://localhost:8081")
+
+
+@CrossOrigin(origins = {"http://localhost:4200", "http://localhost:8081"})
 @RestController
 @RequestMapping("/api")
 public class TutorialController {
 
   @Autowired
   TutorialRepository tutorialRepository;
+
+  private final ChatClient chatClient;
 
   @GetMapping("/tutorials")
   public ResponseEntity<List<Tutorial>> getAllTutorials(@RequestParam(required = false) String title) {
@@ -119,5 +121,40 @@ public class TutorialController {
       return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
     }
   }
+
+
+
+
+    public TutorialController(ChatClient.Builder builder, TutorialTools tutorialTools) {
+        ChatMemory chatMemory = MessageWindowChatMemory.builder()
+                .maxMessages(20)
+                .build();
+
+        this.chatClient = builder
+                .defaultSystem("""
+                        You are a helpful assistant that manages tutorials in a database.
+                        Always use the provided tools to read, create, or delete tutorials.
+                        Populate 'message' with a concise summary and 'tutorials' with any relevant Tutorial objects returned by tools (or an empty list if none).
+                        """)
+                .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build())
+                .defaultTools(tutorialTools)
+                .build();
+    }
+
+    @PostMapping("/ai/chat")
+    public AiChatResponse chat(@RequestBody Map<String, String> payload,
+                                    @RequestHeader(value = "X-Conversation-Id", defaultValue = "default-session") String conversationId) {
+       String prompt = payload.get("prompt");
+//        String reply = chatClient.prompt()
+//                .user(prompt)
+//                .call()
+//                .content();
+
+        return chatClient.prompt()
+                .user(prompt)
+                .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationId))
+                .call()
+                .entity(AiChatResponse.class);
+    }
 
 }
